@@ -362,6 +362,3 @@ public class MainActivity extends Activity {
             tts.shutdown();
         }
 
-        super.onDestroy();
-    }
-}
