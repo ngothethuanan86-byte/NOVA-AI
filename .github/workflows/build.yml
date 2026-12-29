@@ -1,0 +1,34 @@
+name: Build NOVA AI APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cài Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cài Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Biên dịch APK
+        run: gradle assembleDebug
+
+      - name: Lưu APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-AI-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
