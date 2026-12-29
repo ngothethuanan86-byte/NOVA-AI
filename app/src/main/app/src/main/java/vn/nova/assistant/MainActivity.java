@@ -350,7 +350,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    @Override
+    @
     protected void onDestroy() {
 
         if (recognizer != null) {
@@ -362,3 +362,16 @@ public class MainActivity extends Activity {
             tts.shutdown();
         }
 
+    @Override
+    protected void onDestroy() {
+
+        if (recognizer != null) {
+            recognizer.destroy();
+        }
+
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+        }
+    }
+}
