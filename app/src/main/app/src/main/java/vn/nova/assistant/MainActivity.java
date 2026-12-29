@@ -6,53 +6,72 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
-import android.speech.RecognitionListener;
-import android.speech.tts.TextToSpeech;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+
+import org.json.JSONArray;
+
 import java.util.ArrayList;
 import java.util.Locale;
-import org.json.JSONArray;
 
 public class MainActivity extends Activity {
 
-    LinearLayout root, messages;
-    EditText input;
-    ScrollView scroll;
-    SpeechRecognizer recognizer;
-    TextToSpeech tts;
+    private LinearLayout root;
+    private LinearLayout messages;
+    private EditText input;
+    private ScrollView scroll;
+    private SharedPreferences prefs;
 
-    final int MIC_PERMISSION = 100;
-    SharedPreferences prefs;
+    private SpeechRecognizer recognizer;
+    private TextToSpeech tts;
 
-    int blue = Color.rgb(40, 130, 255);
-    int white = Color.WHITE;
+    private boolean ttsReady = false;
+    private boolean loadingHistory = false;
+
+    private static final int MIC_PERMISSION = 100;
+    private static final int WHITE = Color.WHITE;
+    private static final int BLUE = Color.rgb(40, 130, 255);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        prefs = getSharedPreferences("NOVA_MEMORY",
-                MODE_PRIVATE);
-
-        tts = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) {
-                tts.setLanguage(new Locale("vi", "VN"));
-            }
-        });
+        prefs = getSharedPreferences(
+                "NOVA_MEMORY", MODE_PRIVATE);
 
         createInterface();
+
+        loadingHistory = true;
         loadHistory();
-        setupVoice();
+        loadingHistory = false;
+
+        if (messages.getChildCount() == 0) {
+            addMessage(
+                "NOVA: Xin chào! Tôi là NOVA AI.\n\n"
+                + "Hãy nhập câu hỏi hoặc nhấn micro.",
+                true
+            );
+        }
+
+        try {
+            setupVoice();
+            setupTTS();
+        } catch (Exception ignored) {
+            Toast.makeText(this,
+                    "Một số tính năng giọng nói chưa sẵn sàng",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
-    void createInterface() {
+    private void createInterface() {
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -62,7 +81,7 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("✦ NOVA AI");
         title.setTextSize(28);
-        title.setTextColor(white);
+        title.setTextColor(WHITE);
         title.setTypeface(null, Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
         title.setPadding(10, 18, 10, 5);
@@ -70,7 +89,7 @@ public class MainActivity extends Activity {
 
         TextView subtitle = new TextView(this);
         subtitle.setText("YOUR INTELLIGENT ASSISTANT");
-        subtitle.setTextColor(blue);
+        subtitle.setTextColor(BLUE);
         subtitle.setTextSize(11);
         subtitle.setGravity(Gravity.CENTER);
         subtitle.setPadding(5, 0, 5, 15);
@@ -85,8 +104,7 @@ public class MainActivity extends Activity {
         scroll.addView(messages);
 
         root.addView(scroll,
-                new LinearLayout.LayoutParams(
-                        -1, 0, 1));
+                new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
@@ -94,7 +112,7 @@ public class MainActivity extends Activity {
 
         input = new EditText(this);
         input.setSingleLine(true);
-        input.setTextColor(white);
+        input.setTextColor(WHITE);
         input.setHintTextColor(Color.LTGRAY);
         input.setHint("Nhập câu hỏi cho NOVA...");
         input.setTextSize(15);
@@ -103,82 +121,73 @@ public class MainActivity extends Activity {
                 Color.rgb(30, 40, 60), 25));
 
         bottom.addView(input,
-                new LinearLayout.LayoutParams(
-                        0, 52, 1));
+                new LinearLayout.LayoutParams(0, 52, 1));
 
         Button mic = new Button(this);
         mic.setText("🎙");
         mic.setTextSize(17);
+        mic.setOnClickListener(v -> startVoice());
         bottom.addView(mic);
 
         Button send = new Button(this);
         send.setText("GỬI");
-        send.setTextColor(white);
-        send.setBackground(makeBackground(blue, 22));
-        bottom.addView(send);
-
-        mic.setOnClickListener(v -> startVoice());
-
+        send.setTextColor(WHITE);
+        send.setBackground(makeBackground(BLUE, 22));
         send.setOnClickListener(v -> sendMessage());
+        bottom.addView(send);
 
         root.addView(bottom);
 
         setContentView(root);
-
-        if (prefs.getString("history", "").isEmpty()) {
-            addMessage(
-                    "Xin chào! Tôi là NOVA AI.\n\n" +
-                    "Tôi sẵn sàng hỗ trợ bạn. " +
-                    "Hãy nhập câu hỏi hoặc nhấn micro!",
-                    true);
-        }
     }
 
-    GradientDrawable makeBackground(int color, int radius) {
+    private GradientDrawable makeBackground(
+            int color, int radius) {
+
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(color);
         bg.setCornerRadius(radius);
         return bg;
     }
 
-    void addMessage(String text, boolean isAI) {
+    private void addMessage(
+            String text, boolean isAI) {
 
         TextView message = new TextView(this);
         message.setText(text);
         message.setTextSize(16);
-        message.setTextColor(white);
+        message.setTextColor(WHITE);
         message.setPadding(15, 12, 15, 12);
 
-        if (isAI) {
-            message.setBackground(makeBackground(
-                    Color.rgb(25, 45, 75), 20));
-        } else {
-            message.setBackground(makeBackground(
-                    Color.rgb(35, 100, 200), 20));
-        }
-
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(
-                        -2, -2);
-
-        params.setMargins(5, 7, 5, 7);
-
-        params.gravity = isAI
-                ? Gravity.LEFT : Gravity.RIGHT;
+        message.setBackground(makeBackground(
+                isAI
+                ? Color.rgb(25, 45, 75)
+                : Color.rgb(35, 100, 200),
+                20));
 
         message.setMaxWidth(
-                (int)(getResources()
+                (int) (getResources()
                 .getDisplayMetrics().widthPixels * 0.8));
+
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(-2, -2);
+
+        params.setMargins(5, 7, 5, 7);
+        params.gravity = isAI
+                ? Gravity.LEFT
+                : Gravity.RIGHT;
 
         messages.addView(message, params);
 
         scroll.post(() ->
                 scroll.fullScroll(View.FOCUS_DOWN));
 
-        saveHistory();
+        if (!loadingHistory) {
+            saveHistory();
+        }
     }
 
-    void sendMessage() {
+    private void sendMessage() {
 
         String text = input.getText()
                 .toString().trim();
@@ -188,133 +197,172 @@ public class MainActivity extends Activity {
         addMessage("Bạn: " + text, false);
         input.setText("");
 
-        // Tạm thời là phản hồi thử nghiệm.
-        // Bước tiếp theo sẽ kết nối AI thực sự.
         String reply =
-                "NOVA AI đã nhận được câu hỏi của bạn. " +
-                "Chúng ta sẽ kết nối trí tuệ nhân tạo " +
-                "thực sự ở bước tiếp theo.";
+                "NOVA đã nhận được câu hỏi của bạn. "
+                + "Hiện tôi đang hoạt động ở chế độ thử nghiệm.";
 
         addMessage("NOVA: " + reply, true);
         speak(reply);
     }
 
-    void setupVoice() {
+    private void setupVoice() {
 
-        if (SpeechRecognizer.isRecognitionAvailable(this)) {
-
-            recognizer = SpeechRecognizer
-                    .createSpeechRecognizer(this);
-
-            recognizer.setRecognitionListener(
-                    new RecognitionListener() {
-
-                @Override
-                public void onResults(Bundle results) {
-
-                    ArrayList<String> data =
-                            results.getStringArrayList(
-                                    SpeechRecognizer.RESULTS_RECOGNITION);
-
-                    if (data != null && !data.isEmpty()) {
-                        input.setText(data.get(0));
-                        input.setSelection(
-                                input.getText().length());
-                    }
-                }
-
-                @Override
-                public void onReadyForSpeech(Bundle b) {}
-
-                @Override
-                public void onBeginningOfSpeech() {}
-
-                @Override
-                public void onRmsChanged(float r) {}
-
-                @Override
-                public void onBufferReceived(byte[] b) {}
-
-                @Override
-                public void onEndOfSpeech() {}
-
-                @Override
-                public void onError(int e) {
-                    Toast.makeText(
-                            MainActivity.this,
-                            "Không nhận diện được giọng nói",
-                            Toast.LENGTH_SHORT).show();
-                }
-
-                @Override
-                public void onPartialResults(Bundle b) {}
-
-                @Override
-                public void onEvent(int a, Bundle b) {}
-            });
+        if (!SpeechRecognizer
+                .isRecognitionAvailable(this)) {
+            return;
         }
+
+        recognizer =
+                SpeechRecognizer.createSpeechRecognizer(this);
+
+        recognizer.setRecognitionListener(
+                new RecognitionListener() {
+
+            @Override
+            public void onResults(Bundle results) {
+
+                ArrayList<String> data =
+                        results.getStringArrayList(
+                        SpeechRecognizer.RESULTS_RECOGNITION);
+
+                if (data != null && !data.isEmpty()) {
+                    input.setText(data.get(0));
+                    input.setSelection(
+                            input.getText().length());
+                }
+            }
+
+            @Override
+            public void onReadyForSpeech(Bundle b) {}
+
+            @Override
+            public void onBeginningOfSpeech() {}
+
+            @Override
+            public void onRmsChanged(float r) {}
+
+            @Override
+            public void onBufferReceived(byte[] b) {}
+
+            @Override
+            public void onEndOfSpeech() {}
+
+            @Override
+            public void onPartialResults(Bundle b) {}
+
+            @Override
+            public void onEvent(int a, Bundle b) {}
+
+            @Override
+            public void onError(int error) {
+                Toast.makeText(
+                    MainActivity.this,
+                    "Không nhận diện được giọng nói",
+                    Toast.LENGTH_SHORT
+                ).show();
+            }
+        });
     }
 
-    void startVoice() {
+    private void setupTTS() {
+
+        tts = new TextToSpeech(this, status -> {
+
+            if (status == TextToSpeech.SUCCESS
+                    && tts != null) {
+
+                int result = tts.setLanguage(
+                        new Locale("vi", "VN"));
+
+                ttsReady =
+                        result != TextToSpeech.LANG_MISSING_DATA
+                        && result != TextToSpeech.LANG_NOT_SUPPORTED;
+            }
+        });
+    }
+
+    private void startVoice() {
 
         if (checkSelfPermission(
                 Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
 
             requestPermissions(
-                    new String[]{
-                            Manifest.permission.RECORD_AUDIO
-                    }, MIC_PERMISSION);
+                new String[]{
+                    Manifest.permission.RECORD_AUDIO
+                },
+                MIC_PERMISSION
+            );
 
             return;
         }
 
         if (recognizer == null) {
             Toast.makeText(this,
-                    "Thiết bị chưa hỗ trợ nhận diện giọng nói",
-                    Toast.LENGTH_LONG).show();
+                "Thiết bị chưa hỗ trợ nhận diện giọng nói",
+                Toast.LENGTH_SHORT).show();
             return;
         }
 
-        Intent intent = new Intent(
-                RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        try {
+            Intent intent = new Intent(
+                    RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
 
-        intent.putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
 
-        intent.putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE,
-                "vi-VN");
+            intent.putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE,
+                    "vi-VN");
 
-        recognizer.startListening(intent);
-    }
+            recognizer.startListening(intent);
 
-    void speak(String text) {
-        if (tts != null) {
-            tts.speak(text,
-                    TextToSpeech.QUEUE_FLUSH,
-                    null, "NOVA_SPEECH");
+            Toast.makeText(this,
+                    "Đang nghe...",
+                    Toast.LENGTH_SHORT).show();
+
+        } catch (Exception e) {
+            Toast.makeText(this,
+                    "Không thể mở micro",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
-    void saveHistory() {
+    private void speak(String text) {
+
+        if (tts != null && ttsReady) {
+            tts.speak(
+                text,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "NOVA_SPEECH"
+            );
+        }
+    }
+
+    private void saveHistory() {
 
         JSONArray history = new JSONArray();
 
-        for (int i = 0; i < messages.getChildCount(); i++) {
-            TextView view =
-                    (TextView) messages.getChildAt(i);
+        for (int i = 0;
+             i < messages.getChildCount(); i++) {
 
-            history.put(view.getText().toString());
+            View view = messages.getChildAt(i);
+
+            if (view instanceof TextView) {
+                history.put(
+                    ((TextView) view).getText().toString()
+                );
+            }
         }
 
         prefs.edit()
-                .putString("history", history.toString())
-                .apply();
+            .putString("history", history.toString())
+            .apply();
     }
 
-    void loadHistory() {
+    private void loadHistory() {
 
         String saved = prefs.getString("history", "");
 
@@ -324,11 +372,17 @@ public class MainActivity extends Activity {
             JSONArray history = new JSONArray(saved);
 
             for (int i = 0; i < history.length(); i++) {
-                addMessage(history.getString(i),
-                        history.getString(i).startsWith("NOVA:"));
+
+                String text = history.getString(i);
+
+                boolean isAI =
+                        !text.startsWith("Bạn:");
+
+                addMessage(text, isAI);
             }
 
         } catch (Exception e) {
+            messages.removeAllViews();
             prefs.edit().remove("history").apply();
         }
     }
@@ -340,11 +394,12 @@ public class MainActivity extends Activity {
             int[] grantResults) {
 
         super.onRequestPermissionsResult(
-                requestCode, permissions, grantResults);
+            requestCode, permissions, grantResults);
 
         if (requestCode == MIC_PERMISSION
                 && grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                && grantResults[0]
+                == PackageManager.PERMISSION_GRANTED) {
 
             startVoice();
         }
@@ -362,3 +417,6 @@ public class MainActivity extends Activity {
             tts.shutdown();
         }
 
+        super.onDestroy();
+    }
+}
